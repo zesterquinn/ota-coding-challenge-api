@@ -1,0 +1,90 @@
+version: '3.8'
+
+services:
+  # AdonisJS Application
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: development
+    container_name: ota-api-app
+    ports:
+      - "3333:3333"
+    environment:
+      NODE_ENV: development
+      PORT: 3333
+      APP_KEY: ${APP_KEY}
+      HOST: 0.0.0.0
+      LOG_LEVEL: info
+      # Database configuration
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_USER: ${DB_USER:-ota_user}
+      DB_PASSWORD: ${DB_PASSWORD:-ota_password}
+      DB_DATABASE: ${DB_DATABASE:-ota_database}
+      # Session configuration
+      SESSION_DRIVER: cookie
+      # Redis configuration (if needed for caching/sessions)
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      EXTERNAL_JOBS_API_URL: ${EXTERNAL_JOBS_API_URL}
+    volumes:
+      - .:/app
+      - /app/node_modules
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - ota-network
+    restart: unless-stopped
+
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: ota-api-postgres
+    environment:
+      POSTGRES_USER: ${DB_USER:-ota_user}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-ota_password}
+      POSTGRES_DB: ${DB_DATABASE:-ota_database}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF-8 --lc-collate=C --lc-ctype=C"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d
+    networks:
+      - ota-network
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${DB_USER:-ota_user} -d ${DB_DATABASE:-ota_database}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: ota-api-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - ota-network
+    restart: unless-stopped
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    command: redis-server --appendonly yes
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+
+networks:
+  ota-network:
+    driver: bridge
